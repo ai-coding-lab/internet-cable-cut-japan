@@ -1,0 +1,1723 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>日本のネット、海底で詰まる</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body {
+    width: 100%; height: 100%;
+    background: #000; color: #fff;
+    font-family: "Helvetica Neue", "Hiragino Sans", "Yu Gothic", sans-serif;
+    overflow: hidden;
+  }
+  body { display: block; }
+  #stage {
+    position: relative;
+    width: 390px; height: 844px;
+    margin: 0 auto;
+    background: radial-gradient(ellipse at 50% 40%, #001020 0%, #000 70%);
+    overflow: hidden;
+  }
+  canvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; }
+
+  /* ===== Top header ===== */
+  .top {
+    position: absolute; top: 18px; left: 16px; right: 16px;
+    z-index: 5; text-align: left;
+  }
+  .title {
+    font-size: 30px; font-weight: 900;
+    line-height: 1.05; letter-spacing: -0.5px;
+    text-shadow:
+      0 0 12px #ff2d2d,
+      0 0 24px #ff2d2d,
+      0 0 4px #000;
+    color: #fff;
+  }
+  .title .accent { color: #ff5a5a; }
+  .subtitle {
+    margin-top: 6px;
+    font-size: 12px; color: #8acfff;
+    letter-spacing: 0.5px;
+  }
+  /* Legend overlay (map bottom-right) */
+  .legend {
+    position: absolute;
+    z-index: 5;
+    right: 10px;
+    top: 358px;             /* below map, above log */
+    font-size: 9.5px;
+    line-height: 1.4;
+    color: #cfe9ff;
+    background: rgba(0, 8, 20, 0.65);
+    border: 1px solid #143257;
+    border-radius: 4px;
+    padding: 5px 7px;
+    letter-spacing: 0.3px;
+    backdrop-filter: blur(2px);
+    text-align: left;
+  }
+  .legend .real { color: #39ff14; font-weight: 700; }
+  .legend .hypo { color: #ffd400; font-weight: 700; }
+
+  /* ===== Phase tag (top-right) ===== */
+  .phase {
+    position: absolute; top: 16px; right: 16px; z-index: 6;
+    font-size: 11px; font-weight: 800;
+    padding: 4px 8px; border: 1px solid currentColor;
+    color: #39ff14; background: rgba(0,0,0,0.5);
+    border-radius: 2px; letter-spacing: 1px;
+    text-shadow: 0 0 6px currentColor;
+    transition: color 0.3s;
+  }
+
+  /* ===== Stage hints ===== */
+  .stages {
+    position: absolute;
+    left: 50%; transform: translateX(-50%);
+    top: 96px; z-index: 5;
+    display: flex; gap: 6px;
+    font-size: 10px; font-weight: 700;
+    letter-spacing: 1px;
+  }
+  .stages span {
+    padding: 3px 6px; border-radius: 2px;
+    color: #555; background: rgba(255,255,255,0.04);
+    border: 1px solid #222;
+  }
+  .stages span.on {
+    color: #fff; background: rgba(255,45,45,0.2);
+    border-color: #ff2d2d; text-shadow: 0 0 6px #ff2d2d;
+  }
+
+  /* ===== HUD ===== */
+  .hud {
+    position: absolute;
+    top: 470px; left: 12px; right: 12px;
+    z-index: 5;
+    background: rgba(0, 8, 20, 0.55);
+    border: 1px solid #1d3a5c;
+    border-radius: 6px;
+    padding: 10px 12px 8px;
+    backdrop-filter: blur(2px);
+  }
+  .hud-title {
+    font-size: 10px; letter-spacing: 2px;
+    color: #8acfff;
+  }
+  .hud-title .mark { color: #ffd400; }
+  .hud-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px 14px;
+    margin-top: 6px;
+  }
+  .hud-row {
+    display: flex; justify-content: space-between; align-items: baseline;
+    border-bottom: 1px dashed #143257;
+    padding-bottom: 2px;
+  }
+  .hud-row .lbl {
+    font-size: 11px; color: #8acfff;
+    letter-spacing: 0.5px;
+  }
+  .hud-row .val {
+    font-size: 18px; font-weight: 900;
+    color: #fff;
+    text-shadow: 0 0 6px var(--glow, #00d4ff);
+    font-variant-numeric: tabular-nums;
+  }
+  .hud-row.warn .val { color: #ffd400; --glow: #ffd400; }
+  .hud-row.crit .val { color: #ff5a5a; --glow: #ff2d2d; }
+
+  /* ===== Log strip ===== */
+  .log {
+    position: absolute;
+    top: 400px; left: 12px; right: 12px;
+    z-index: 5;
+    height: 44px;
+    font-family: "Menlo", "Courier New", monospace;
+    font-size: 10px;
+    color: #39ff14;
+    text-shadow: 0 0 6px #39ff14;
+    overflow: hidden;
+    border-top: 1px solid #0a2030;
+    border-bottom: 1px solid #0a2030;
+    padding: 4px 6px;
+    background: rgba(0,8,12,0.5);
+  }
+  .log div { white-space: nowrap; line-height: 13px; }
+  .log .warn { color: #ffd400; text-shadow: 0 0 6px #ffd400; }
+  .log .crit { color: #ff5a5a; text-shadow: 0 0 6px #ff2d2d; }
+
+  /* ===== Subtitle overlay (narration) — large and high-contrast ===== */
+  .sub {
+    position: absolute;
+    left: 8px; right: 8px;
+    top: 378px;
+    z-index: 7;
+    background: linear-gradient(180deg, rgba(0,16,32,0.95), rgba(0,4,12,0.95));
+    border: 2px solid #00d4ff;
+    border-radius: 6px;
+    padding: 11px 14px 12px;
+    font-size: 19px; font-weight: 900;
+    color: #fff;
+    text-shadow: 0 0 8px rgba(0,212,255,0.8), 0 2px 4px rgba(0,0,0,0.9);
+    letter-spacing: 0.4px;
+    line-height: 1.3;
+    white-space: pre-line;
+    text-align: center;
+    opacity: 0;
+    transform: translateY(6px) scale(0.96);
+    transition: opacity 0.25s, transform 0.25s, border-color 0.25s, box-shadow 0.25s;
+    box-shadow:
+      0 0 0 2px rgba(0,0,0,0.4),
+      0 0 18px rgba(0,212,255,0.55),
+      inset 0 0 14px rgba(0,212,255,0.12);
+  }
+  .sub.on   { opacity: 1; transform: translateY(0) scale(1); animation: subpop 0.35s ease-out; }
+  .sub.warn {
+    border-color: #ffd400;
+    text-shadow: 0 0 8px rgba(255,212,0,0.85), 0 2px 4px rgba(0,0,0,0.9);
+    box-shadow:
+      0 0 0 2px rgba(0,0,0,0.4),
+      0 0 22px rgba(255,212,0,0.55),
+      inset 0 0 14px rgba(255,212,0,0.15);
+  }
+  .sub.crit {
+    border-color: #ff2d2d;
+    text-shadow: 0 0 8px rgba(255,90,90,0.95), 0 2px 4px rgba(0,0,0,0.9);
+    box-shadow:
+      0 0 0 2px rgba(0,0,0,0.4),
+      0 0 24px rgba(255,45,45,0.7),
+      inset 0 0 14px rgba(255,45,45,0.18);
+    animation: subpopCrit 0.4s ease-out, subPulseCrit 1.4s ease-in-out infinite;
+  }
+  @keyframes subpop {
+    0%   { transform: translateY(8px) scale(0.92); opacity: 0; }
+    60%  { transform: translateY(0)   scale(1.04); opacity: 1; }
+    100% { transform: translateY(0)   scale(1);    opacity: 1; }
+  }
+  @keyframes subpopCrit {
+    0%   { transform: translateY(8px) scale(0.92); opacity: 0; }
+    40%  { transform: translateY(0)   scale(1.08); opacity: 1; }
+    100% { transform: translateY(0)   scale(1);    opacity: 1; }
+  }
+  @keyframes subPulseCrit {
+    0%, 100% { box-shadow:
+      0 0 0 2px rgba(0,0,0,0.4),
+      0 0 18px rgba(255,45,45,0.55),
+      inset 0 0 14px rgba(255,45,45,0.18); }
+    50% { box-shadow:
+      0 0 0 2px rgba(0,0,0,0.4),
+      0 0 30px rgba(255,45,45,0.95),
+      inset 0 0 14px rgba(255,45,45,0.3); }
+  }
+
+  /* ===== Detour banner ===== */
+  .detour-banner {
+    position: absolute;
+    left: 12px; right: 12px;
+    top: 60px;
+    z-index: 6;
+    background: rgba(40, 0, 0, 0.78);
+    border: 1.5px solid #ff2d2d;
+    border-radius: 4px;
+    padding: 4px 8px;
+    font-size: 11px; font-weight: 900;
+    color: #fff;
+    text-shadow: 0 0 6px #ff2d2d;
+    letter-spacing: 0.5px;
+    opacity: 0; pointer-events: none;
+    transition: opacity 0.4s;
+    display: flex; justify-content: space-between;
+    box-shadow: 0 0 12px rgba(255,45,45,0.4);
+  }
+  .detour-banner.on { opacity: 1; }
+  .detour-banner .small { color: #ffd400; font-size: 9px; letter-spacing: 1px; }
+
+  /* ===== Final CTA overlay ===== */
+  .cta {
+    position: absolute;
+    inset: 0;
+    z-index: 8;
+    display: flex; flex-direction: column;
+    justify-content: center; align-items: center;
+    background: radial-gradient(ellipse at center, rgba(0,0,0,0.45), rgba(0,0,0,0.7));
+    opacity: 0; pointer-events: none;
+    transition: opacity 0.4s;
+    text-align: center;
+    padding: 0 16px;
+  }
+  .cta.on { opacity: 1; }
+  .cta-card {
+    background: rgba(0, 10, 24, 0.82);
+    backdrop-filter: blur(6px);
+    border: 2px solid rgba(0,212,255,0.7);
+    border-radius: 14px;
+    padding: 22px 22px 26px;
+    box-shadow:
+      0 0 36px rgba(0,212,255,0.55),
+      inset 0 0 20px rgba(0,212,255,0.15);
+  }
+  .cta .line1 {
+    font-size: 30px; font-weight: 900;
+    color: #fff;
+    text-shadow:
+      0 0 14px #ff2d2d,
+      0 0 4px #000,
+      0 2px 4px rgba(0,0,0,0.95);
+    line-height: 1.15;
+  }
+  .cta .line2 {
+    margin-top: 18px;
+    font-size: 18px; font-weight: 800;
+    color: #ffd400;
+    text-shadow:
+      0 0 10px rgba(255,212,0,0.8),
+      0 2px 3px rgba(0,0,0,0.95);
+    line-height: 1.35;
+  }
+  .cta .divider {
+    margin: 18px auto 14px;
+    width: 60%; height: 1px;
+    background: linear-gradient(90deg, transparent, rgba(0,212,255,0.6), transparent);
+  }
+  .cta .q {
+    font-size: 21px; font-weight: 900;
+    color: #00d4ff;
+    text-shadow:
+      0 0 14px rgba(0,212,255,0.95),
+      0 2px 3px rgba(0,0,0,0.95);
+    line-height: 1.35;
+  }
+  .cta .small {
+    margin-top: 10px;
+    font-size: 11px; font-weight: 700;
+    color: #8acfff;
+    letter-spacing: 1px;
+    opacity: 0.8;
+  }
+
+  /* ===== Color flashes ===== */
+  .flash {
+    position: absolute; inset: 0; z-index: 7;
+    background: radial-gradient(circle at 50% 45%, rgba(255,45,45,0.45), transparent 60%);
+    pointer-events: none;
+    animation: flashFade 1.2s ease-out forwards;
+  }
+  @keyframes flashFade {
+    0% { opacity: 1; }
+    60% { opacity: 0.6; }
+    100% { opacity: 0; }
+  }
+  .scenefx {
+    position: absolute; inset: 0; z-index: 9;
+    pointer-events: none;
+    opacity: 0;
+  }
+  .scenefx.fire { animation: sceneFireFlash 0.7s ease-out forwards; }
+  .scenefx.warn { animation: sceneWarnFlash 0.7s ease-out forwards; }
+  @keyframes sceneFireFlash {
+    0%   { opacity: 1; background: radial-gradient(circle at 50% 35%, rgba(255,255,255,0.95), rgba(255,80,40,0.6) 30%, transparent 70%); }
+    40%  { opacity: 0.6; background: radial-gradient(circle at 50% 35%, rgba(255,80,40,0.6), transparent 70%); }
+    100% { opacity: 0; }
+  }
+  @keyframes sceneWarnFlash {
+    0%   { opacity: 1; background: radial-gradient(circle at 50% 50%, rgba(255,212,0,0.6), transparent 70%); }
+    100% { opacity: 0; }
+  }
+
+  /* ===== Big RTT mega badge ===== */
+  .megaRtt {
+    position: absolute;
+    z-index: 7;
+    left: 50%;
+    top: 388px;
+    transform: translateX(-50%) scale(0.7);
+    font-family: "Menlo","Courier New",monospace;
+    font-size: 44px; font-weight: 900;
+    letter-spacing: -1px;
+    color: #fff;
+    text-shadow:
+      0 0 12px #ff2d2d,
+      0 0 28px #ff2d2d,
+      0 3px 0 #000;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.3s, transform 0.3s;
+    white-space: nowrap;
+  }
+  .megaRtt .unit { font-size: 22px; color: #ffd400; margin-left: 4px; }
+  .megaRtt.on { opacity: 1; transform: translateX(-50%) scale(1); }
+
+  /* Hide title after intro */
+  .title.fade { opacity: 0.5; font-size: 16px; transition: all 0.6s; }
+  .title.hidden { opacity: 0; }
+
+  /* ===== Map labels ===== */
+  .map-labels {
+    position: absolute; inset: 0; z-index: 3;
+    pointer-events: none;
+    font-size: 10px; font-weight: 700;
+    color: #cfe9ff;
+    text-shadow: 0 0 6px #003355, 0 0 2px #000;
+  }
+  .map-labels .lbl {
+    position: absolute;
+    transform: translate(-50%, -50%);
+    white-space: nowrap;
+  }
+  .map-labels .jp {
+    color: #fff; font-size: 13px;
+    text-shadow: 0 0 8px #00d4ff, 0 0 2px #000;
+  }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="cv" width="390" height="844"></canvas>
+
+  <div class="top">
+    <div class="title" id="title">
+      日本のネット、<br><span class="accent">海底で詰まる</span>
+    </div>
+  </div>
+
+  <div class="legend">
+    <span class="real">●実データ</span> ケーブル名/陸揚地
+    <br>
+    <span class="hypo">●仮説</span> 迂回率/遅延/混雑
+  </div>
+
+  <div class="phase" id="phase">NORMAL</div>
+
+  <div class="stages" id="stages">
+    <span data-i="0">WITHDRAW</span>
+    <span data-i="1">SEARCH</span>
+    <span data-i="2">REROUTE</span>
+    <span data-i="3">CONGESTION</span>
+  </div>
+
+  <div class="map-labels" id="labels"></div>
+
+  <div class="hud">
+    <div class="hud-title">国際通信ステータス <span class="mark">[仮想BGPモデル]</span></div>
+    <div class="hud-grid">
+      <div class="hud-row" id="row-rtt"><span class="lbl">推定 RTT</span><span class="val"><span id="v-rtt">42</span>ms</span></div>
+      <div class="hud-row" id="row-reroute"><span class="lbl">迂回率</span><span class="val"><span id="v-reroute">0</span>%</span></div>
+      <div class="hud-row" id="row-cong"><span class="lbl">混雑度</span><span class="val"><span id="v-cong">22</span>%</span></div>
+      <div class="hud-row" id="row-loss"><span class="lbl">パケロス</span><span class="val"><span id="v-loss">0.1</span>%</span></div>
+    </div>
+  </div>
+
+  <div class="log" id="log"></div>
+
+  <div class="sub" id="sub"></div>
+
+  <div class="detour-banner" id="detour-banner">
+    <span>⚠ 地球半周ルート</span>
+    <span class="small">WESTBOUND via EUROPE / RTT +300ms</span>
+  </div>
+
+  <div class="cta" id="cta">
+    <div class="cta-card">
+      <div class="line1">「クラウド」の正体は<br>海の底</div>
+      <div class="line2">ケーブル 1 本切れるだけで<br>世界の通信は遠回りする</div>
+      <div class="divider"></div>
+      <div class="q">あなたの「こんにちは」は<br>どの海を通っている？</div>
+      <div class="small">▶ コメントで予想してみよう</div>
+    </div>
+  </div>
+
+  <div class="flash" id="flash"></div>
+  <div class="scenefx" id="scenefx"></div>
+</div>
+
+<script>
+  // Fit the 390px-wide stage to device width using CSS zoom.
+  (function fit() {
+    const apply = () => {
+      const k = window.innerWidth / 390;
+      document.body.style.zoom = k;
+    };
+    apply();
+    window.addEventListener('resize', apply);
+    window.addEventListener('orientationchange', apply);
+  })();
+</script>
+<script src="https://cdn.jsdelivr.net/npm/d3@7/dist/d3.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/topojson-client@3/dist/topojson-client.min.js"></script>
+<script>
+(() => {
+  const cv = document.getElementById('cv');
+  const ctx = cv.getContext('2d');
+  const W = cv.width, H = cv.height;
+
+  // ===== Coordinate system =====
+  // Full-world Natural Earth projection, Pacific-centered. Less polar
+  // distortion than Mercator (Antarctica is no longer huge) while still
+  // showing the whole world in one frame.
+  const MAP_TOP = 110, MAP_BOTTOM = 380;
+  const MAP_LEFT = 0, MAP_RIGHT = 390;
+
+  const projection = d3.geoNaturalEarth1().rotate([-180, 0]);
+  projection.fitExtent([[MAP_LEFT, MAP_TOP],[MAP_RIGHT, MAP_BOTTOM]], { type: 'Sphere' });
+  projection.clipExtent([[MAP_LEFT, MAP_TOP], [MAP_RIGHT, MAP_BOTTOM]]);
+  const geoPath = d3.geoPath(projection, ctx);
+
+  function proj(lon, lat) {
+    if (lon > 180) lon -= 360;
+    return projection([lon, lat]);
+  }
+
+  // ===== Landing nodes =====
+  const NODES = {
+    // Japan
+    chikura:   { lon: 140.3, lat: 35.0, label: '千倉',   side: 'jp' },
+    shima:     { lon: 136.8, lat: 34.3, label: '志摩',   side: 'jp' },
+    maruyama:  { lon: 139.9, lat: 35.0, label: '丸山',   side: 'jp' },
+    // US west
+    hermosa:   { lon: 241.8, lat: 33.9, label: 'L.A.',   side: 'us' },
+    hillsboro: { lon: 237.0, lat: 45.5, label: 'Oregon', side: 'us' },
+    // US east
+    ny:        { lon: -74.0, lat: 40.7, label: 'NYC',    side: 'us' },
+    virginia:  { lon: -75.97,lat: 36.85,label: '',       side: 'us' },
+    miami:     { lon: -80.2, lat: 25.8, label: '',       side: 'us' },
+    // Asia
+    busan:     { lon: 129.0, lat: 35.1, label: '釜山',   side: 'as' },
+    toucheng:  { lon: 121.8, lat: 24.9, label: '台湾',   side: 'as' },
+    hongkong:  { lon: 114.2, lat: 22.3, label: '香港',   side: 'as' },
+    // SE Asia / Pacific
+    batangas:  { lon: 121.0, lat: 13.8, label: 'マニラ', side: 'se' },
+    singapore: { lon: 103.8,  lat: 1.4, label: 'SG',     side: 'se' },
+    guam:      { lon: 144.8, lat: 13.5, label: 'グアム', side: 'se' },
+    hawaii:    { lon: -157.9,lat: 21.3, label: 'Hawaii', side: 'us' },
+    sydney:    { lon: 151.2, lat: -33.9,label: 'Sydney', side: 'oc' },
+    perth:     { lon: 115.9, lat: -31.95,label: 'Perth', side: 'oc' },
+    auckland:  { lon: 174.8, lat: -36.85,label: '',     side: 'oc' },
+    // Indian Ocean
+    chennai:   { lon:  80.3, lat: 13.1, label: '',       side: 'as' },
+    mumbai:    { lon:  72.8, lat: 19.0, label: 'Mumbai', side: 'as' },
+    fujairah:  { lon:  56.3, lat: 25.1, label: '',       side: 'as' },
+    // Africa / Middle East
+    djibouti:  { lon:  43.1, lat: 11.6, label: '',       side: 'af' },
+    suez:      { lon:  32.5, lat: 30.0, label: '',       side: 'af' },
+    alex:      { lon:  29.9, lat: 31.2, label: '',       side: 'af' },
+    lagos:     { lon:   3.4, lat:  6.5, label: '',       side: 'af' },
+    cape:      { lon:  18.4, lat: -33.9,label: 'Cape',   side: 'af' },
+    // Europe
+    marseille: { lon:   5.4, lat: 43.3, label: 'Marseille', side: 'eu' },
+    london:    { lon:  -0.1, lat: 51.5, label: 'London', side: 'eu' },
+    landsend:  { lon:  -5.7, lat: 50.0, label: '',       side: 'eu' },
+    bilbao:    { lon:  -2.9, lat: 43.4, label: '',       side: 'eu' },
+    lisbon:    { lon:  -9.1, lat: 38.7, label: '',       side: 'eu' },
+    sines:     { lon:  -8.87,lat: 37.95,label: '',       side: 'eu' },
+    sicily:    { lon:  14.5, lat: 37.0, label: '',       side: 'eu' },
+    stHilaire: { lon:  -1.9, lat: 46.7, label: '',       side: 'eu' },
+    gibraltar: { lon:  -5.4, lat: 36.0, label: '',       side: 'eu' },
+    // South America
+    fortaleza: { lon: -38.5, lat: -3.7, label: '',       side: 'sa' }
+  };
+
+  // ===== Cables: array of nodes with bezier control =====
+  // Each cable: name, points (waypoints), region, capacity (virtual)
+  const CABLES = [
+    { id: 'jupiter', name: 'JUPITER',  region: 'us', pts: ['chikura','hermosa'],   bow: -18, cap: 100 },
+    { id: 'faster',  name: 'FASTER',   region: 'us', pts: ['shima','hillsboro'],   bow: -24, cap: 100 },
+    { id: 'pc1',     name: 'PC-1',     region: 'us', pts: ['maruyama','hillsboro'],bow: -12, cap: 80 },
+    { id: 'apg',     name: 'APG',      region: 'as', pts: ['chikura','busan','toucheng','hongkong'], bow: 14, cap: 80 },
+    { id: 'sjc',     name: 'SJC',      region: 'se', pts: ['shima','batangas','singapore'], bow: 12, cap: 70 },
+    { id: 'c2c',     name: 'C2C',      region: 'as', pts: ['maruyama','toucheng','hongkong'], bow: 22, cap: 70 },
+    { id: 'tpu',     name: 'Unity/TPU',region: 'se', pts: ['chikura','guam'],      bow: -12, cap: 50 },
+
+    // Trans-Atlantic (kept fairly straight - real cables don't bow far north)
+    { id: 'marea',   name: 'MAREA',    region: 'at', pts: ['virginia','bilbao'],   bow: 8, cap: 100 },
+    { id: 'ac2',     name: 'AC-2',     region: 'at', pts: ['ny','landsend'],       bow: 12, cap: 80 },
+    { id: 'dunant',  name: 'DUNANT',   region: 'at', pts: ['virginia','stHilaire'],bow: 10, cap: 80 },
+    { id: 'ella',    name: 'EllaLink', region: 'sa', pts: ['sines','fortaleza'],   bow: -10, cap: 50 },
+
+    // EU - Asia via Red Sea (route through Med via Sicily, not across mainland Europe)
+    { id: 'aae1',    name: 'AAE-1',    region: 'eu', pts: ['hongkong','singapore','chennai','djibouti','alex','sicily','marseille'], bow: 8, cap: 90 },
+    { id: 'smw5',    name: 'SeaMeWe-5',region: 'eu', pts: ['singapore','mumbai','djibouti','suez','sicily','marseille'], bow: -8, cap: 90 },
+    { id: 'imewe',   name: 'IMEWE',    region: 'eu', pts: ['mumbai','fujairah','djibouti','alex','sicily','marseille'], bow: 6, cap: 70 },
+
+    // Africa (curve outward to avoid coastline)
+    { id: 'wacs',    name: 'WACS',     region: 'af', pts: ['cape','lagos','lisbon'], bow: -10, cap: 60 },
+    { id: 'safe',    name: 'SAFE',     region: 'af', pts: ['cape','mumbai'],       bow: -14, cap: 50 },
+
+    // South Pacific
+    { id: 'sxn',     name: 'Southern Cross', region: 'oc', pts: ['sydney','hawaii','hermosa'], bow: -8, cap: 70 },
+    { id: 'seaus',   name: 'SEA-US',   region: 'oc', pts: ['batangas','guam','hawaii','hermosa'], bow: 6, cap: 60 },
+    { id: 'hawaiki', name: 'Hawaiki',  region: 'oc', pts: ['auckland','hawaii','hillsboro'], bow: -8, cap: 60 },
+    { id: 'jga',     name: 'JGA',      region: 'oc', pts: ['chikura','guam','sydney'], bow: 8, cap: 50 },
+    { id: 'indigo',  name: 'INDIGO',   region: 'oc', pts: ['sydney','perth','singapore'], bow: -8, cap: 50 },
+    { id: 'asc',     name: 'ASC',      region: 'oc', pts: ['perth','singapore'],  bow: 4, cap: 40 }
+  ];
+
+  // Precompute cable paths (sampled points)
+  function buildPath(cable) {
+    const pts = cable.pts.map(k => proj(NODES[k].lon, NODES[k].lat));
+    // For multi-point, just connect with mid-bow per segment
+    const samples = [];
+    const N = 60;
+    if (pts.length === 2) {
+      const [p0, p1] = pts;
+      const mx = (p0[0] + p1[0]) / 2;
+      const my = (p0[1] + p1[1]) / 2;
+      // Perpendicular offset
+      const dx = p1[0] - p0[0], dy = p1[1] - p0[1];
+      const len = Math.hypot(dx, dy);
+      const nx = -dy / len, ny = dx / len;
+      const cx = mx + nx * cable.bow;
+      const cy = my + ny * cable.bow;
+      for (let i = 0; i <= N; i++) {
+        const t = i / N;
+        const x = (1-t)*(1-t)*p0[0] + 2*(1-t)*t*cx + t*t*p1[0];
+        const y = (1-t)*(1-t)*p0[1] + 2*(1-t)*t*cy + t*t*p1[1];
+        samples.push([x, y]);
+      }
+    } else {
+      // Multi-segment: distribute N across segments
+      const segCount = pts.length - 1;
+      const per = Math.floor(N / segCount);
+      for (let s = 0; s < segCount; s++) {
+        const p0 = pts[s], p1 = pts[s+1];
+        const mx = (p0[0]+p1[0])/2, my = (p0[1]+p1[1])/2;
+        const dx = p1[0]-p0[0], dy = p1[1]-p0[1];
+        const len = Math.hypot(dx,dy) || 1;
+        const nx = -dy/len, ny = dx/len;
+        const bow = cable.bow * (s % 2 === 0 ? 1 : -0.6);
+        const cx = mx + nx*bow, cy = my + ny*bow;
+        for (let i = 0; i <= per; i++) {
+          const t = i / per;
+          const x = (1-t)*(1-t)*p0[0] + 2*(1-t)*t*cx + t*t*p1[0];
+          const y = (1-t)*(1-t)*p0[1] + 2*(1-t)*t*cy + t*t*p1[1];
+          if (s > 0 && i === 0) continue;
+          samples.push([x, y]);
+        }
+      }
+    }
+    return samples;
+  }
+
+  CABLES.forEach(c => {
+    c.path = buildPath(c);
+    c.state = 'ok';     // ok | cut | congested | overload
+    c.load = 0.3;       // fraction of cap (will be set per scenario)
+    c.cutAt = 0.45;     // where to draw the break (param)
+  });
+
+  // ===== Packets =====
+  const packets = [];
+  function spawnPackets() {
+    packets.length = 0;
+    CABLES.forEach(c => {
+      const n = 5;
+      for (let i = 0; i < n; i++) {
+        packets.push({
+          cable: c,
+          t: Math.random(),
+          speed: 0.0025 + Math.random()*0.002,
+          dir: 1
+        });
+      }
+    });
+  }
+  spawnPackets();
+
+  // ===== Map labels (canvas-rendered, so they follow camera zoom) =====
+  const LABELS = [];
+  function placeLabel(node, key, off = [0,-10]) {
+    const [wx, wy] = proj(node.lon, node.lat);
+    LABELS.push({ wx, wy, off, text: node.label, big: key === 'jp' });
+  }
+  placeLabel({lon: 138, lat: 38, label: '日本'}, 'jp', [0,0]);
+  placeLabel(NODES.hermosa,   '', [-2,-10]);
+  placeLabel(NODES.hillsboro, '', [0,-10]);
+  placeLabel(NODES.ny,        '', [-2,-10]);
+  placeLabel(NODES.hongkong,  '', [0,10]);
+  placeLabel(NODES.singapore, '', [-2,10]);
+  placeLabel(NODES.hawaii,    '', [0,-10]);
+  placeLabel(NODES.sydney,    '', [0,10]);
+  placeLabel(NODES.perth,     '', [0,10]);
+  placeLabel(NODES.mumbai,    '', [-2,-10]);
+  placeLabel(NODES.cape,      '', [0,10]);
+  placeLabel(NODES.marseille, '', [0,-10]);
+  placeLabel(NODES.london,    '', [0,-10]);
+
+  // Cable name labels — only major/featured cables, to keep the world map readable
+  const CABLE_LABELS = [];
+  const LABELED = new Set(['jupiter','faster','aae1','marea','smw5']);
+  CABLES.forEach(c => {
+    if (!LABELED.has(c.id)) return;
+    const mid = c.path[Math.floor(c.path.length/2)];
+    CABLE_LABELS.push({ wx: mid[0], wy: mid[1] - 6, text: c.name });
+  });
+
+  // ===== Rendering =====
+  // ===== Subtitle overlay =====
+  const subEl = document.getElementById('sub');
+  function setSubtitle(text, tone) {
+    subEl.classList.remove('warn', 'crit');
+    if (tone) subEl.classList.add(tone);
+    subEl.textContent = text;
+    subEl.classList.add('on');
+  }
+  function hideSubtitle() { subEl.classList.remove('on'); }
+
+  // ===== Particle burst (cable break) + screen shake =====
+  const burstParticles = [];
+  function spawnBurst(wx, wy, count = 22) {
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const s = 0.8 + Math.random() * 2.4;
+      burstParticles.push({
+        wx, wy,
+        vx: Math.cos(a) * s,
+        vy: Math.sin(a) * s,
+        life: 0,
+        maxLife: 700 + Math.random() * 500,
+        col: ['#ff5a5a','#ffd400','#fff','#ff8a00'][Math.floor(Math.random()*4)]
+      });
+    }
+  }
+  function spawnBurstAtCable(cableId) {
+    const c = CABLES.find(x => x.id === cableId);
+    if (!c) return;
+    const idx = Math.floor(c.path.length * c.cutAt);
+    const [wx, wy] = c.path[idx];
+    spawnBurst(wx, wy, 28);
+  }
+  function updateBurst(dt) {
+    for (let i = burstParticles.length - 1; i >= 0; i--) {
+      const p = burstParticles[i];
+      p.life += dt;
+      if (p.life >= p.maxLife) { burstParticles.splice(i, 1); continue; }
+      p.wx += p.vx * dt * 0.04;
+      p.wy += p.vy * dt * 0.04;
+      const damp = Math.pow(0.94, dt / 16);
+      p.vx *= damp; p.vy *= damp;
+    }
+  }
+  function drawBurst() {
+    burstParticles.forEach(p => {
+      const a = 1 - p.life / p.maxLife;
+      ctx.beginPath();
+      ctx.arc(p.wx, p.wy, 1.6, 0, Math.PI * 2);
+      ctx.fillStyle = p.col;
+      ctx.globalAlpha = a;
+      ctx.shadowColor = p.col;
+      ctx.shadowBlur = 5;
+      ctx.fill();
+    });
+    ctx.globalAlpha = 1;
+    ctx.shadowBlur = 0;
+  }
+
+  let screenShake = 0;
+  function shake(amount) { screenShake = Math.max(screenShake, amount); }
+
+  // Expanding shockwave rings (at cable cuts)
+  const shocks = [];
+  function spawnShock(wx, wy, color = '#ff2d2d') {
+    shocks.push({ wx, wy, life: 0, maxLife: 700, color });
+  }
+  function updateShocks(dt) {
+    for (let i = shocks.length - 1; i >= 0; i--) {
+      shocks[i].life += dt;
+      if (shocks[i].life >= shocks[i].maxLife) shocks.splice(i, 1);
+    }
+  }
+  function drawShocks() {
+    shocks.forEach(s => {
+      const t = s.life / s.maxLife;
+      const r = 4 + t * 90;
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(s.wx, s.wy, r, 0, Math.PI * 2);
+      ctx.strokeStyle = s.color;
+      ctx.lineWidth = 2 * (1 - t * 0.7);
+      ctx.globalAlpha = (1 - t) * 0.8;
+      ctx.shadowColor = s.color;
+      ctx.shadowBlur = 14;
+      ctx.stroke();
+      ctx.restore();
+    });
+  }
+
+  // Full-screen scene flash (white→orange/red or yellow)
+  const fxEl = document.getElementById('scenefx');
+  function triggerFlash(kind) {
+    fxEl.classList.remove('fire', 'warn');
+    void fxEl.offsetWidth; // reflow to restart animation
+    fxEl.classList.add(kind);
+  }
+
+  function popMegaRtt() {}    // no-op kept for compatibility
+  function updateMegaRtt() {}
+
+  // Cable cut helper bundles burst + shockwave + flash + shake
+  function triggerCableCut(cableId, opts = {}) {
+    const c = CABLES.find(x => x.id === cableId);
+    if (!c) return;
+    const idx = Math.floor(c.path.length * c.cutAt);
+    const [wx, wy] = c.path[idx];
+    spawnBurst(wx, wy, 36);
+    spawnShock(wx, wy, '#ff2d2d');
+    spawnShock(wx, wy, '#ffd400'); // double ring
+    shake(opts.shake ?? 14);
+    triggerFlash('fire');
+  }
+
+  // ===== Westbound detour route =====
+  const detourBanner = document.getElementById('detour-banner');
+
+  // Real cable choke-point waypoints (publicly known landing/transit hubs).
+  // Not exact cable coordinates; stylized BGP-level last-resort path.
+  const DETOUR = [
+    [140.3,  35.0],   // Chikura (Japan)
+    [121.8,  24.9],   // Toucheng (Taiwan)
+    [114.2,  22.3],   // Hong Kong
+    [103.8,   1.4],   // Singapore
+    [ 80.3,  13.1],   // Chennai (India)
+    [ 56.3,  25.1],   // Fujairah (UAE / Gulf of Oman)
+    [ 43.1,  11.6],   // Djibouti (Red Sea)
+    [ 32.6,  29.9],   // Suez
+    [ 31.2,  31.2],   // Alexandria
+    [ 14.5,  35.9],   // Sicily / Malta
+    [  5.4,  43.3],   // Marseille
+    [ -0.1,  51.5],   // London
+    [-74.0,  40.7],   // New York
+    [-118.2, 34.0]    // Los Angeles
+  ];
+  const detourGeo = { type: 'LineString', coordinates: DETOUR };
+
+  // Pre-sample the detour line in projected pixel space for packet animation.
+  // Samples that fall outside the map area get filtered out; the wrap across
+  // the antimeridian appears as the dot leaving one edge and reappearing at
+  // the other — visually conveying "going around the world".
+  let detourSamples = [];
+  function buildDetourSamples() {
+    detourSamples = [];
+    const perSeg = 12;
+    for (let s = 0; s < DETOUR.length - 1; s++) {
+      const a = DETOUR[s], b = DETOUR[s+1];
+      for (let i = 0; i <= perSeg; i++) {
+        const t = i / perSeg;
+        const lon = a[0] + (b[0]-a[0]) * t;
+        const lat = a[1] + (b[1]-a[1]) * t;
+        const p = proj(lon, lat);
+        detourSamples.push(p); // may be null when clipped
+      }
+    }
+  }
+
+  function drawDetour(time, active) {
+    ctx.save();
+    if (active) {
+      // Glow underlay
+      ctx.strokeStyle = '#ff2d2d';
+      ctx.shadowColor = '#ff2d2d';
+      ctx.shadowBlur = 10;
+      ctx.lineWidth = 4;
+      ctx.globalAlpha = 0.22;
+      ctx.beginPath();
+      geoPath(detourGeo);
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+
+      ctx.globalAlpha = 1;
+      ctx.lineWidth = 1.6;
+      ctx.setLineDash([5, 4]);
+      ctx.lineDashOffset = -time * 0.06;
+      ctx.strokeStyle = '#ff5a5a';
+    } else {
+      // Dim, always-visible fallback route
+      ctx.globalAlpha = 0.45;
+      ctx.lineWidth = 1.0;
+      ctx.setLineDash([2, 4]);
+      ctx.strokeStyle = '#5a8fb8';
+    }
+    ctx.beginPath();
+    geoPath(detourGeo);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.lineDashOffset = 0;
+    ctx.globalAlpha = 1;
+
+    // Choke-point markers
+    const CHOKES = [
+      { p:[103.8,1.4],  lbl:'SG' },
+      { p:[80.3,13.1],  lbl:'India' },
+      { p:[43.1,11.6],  lbl:'紅海' },
+      { p:[5.4,43.3],   lbl:'EU' },
+      { p:[-74.0,40.7], lbl:'NYC' }
+    ];
+    ctx.font = '700 9px "Hiragino Sans","Yu Gothic",sans-serif';
+    CHOKES.forEach(c => {
+      const p = proj(c.p[0], c.p[1]);
+      if (!p) return;
+      ctx.beginPath();
+      ctx.arc(p[0], p[1], active ? 2.5 : 1.6, 0, Math.PI*2);
+      ctx.fillStyle = active ? '#ffd400' : '#5a8fb8';
+      if (active) {
+        ctx.shadowColor = '#ff8a00';
+        ctx.shadowBlur = 6;
+      }
+      ctx.fill();
+      ctx.shadowBlur = 0;
+      if (active) {
+        ctx.fillStyle = '#ffd400';
+        ctx.fillText(c.lbl, p[0]+4, p[1]-3);
+      }
+    });
+
+    // Animated packets only when active
+    if (active) {
+      const N = detourSamples.length;
+      for (let i = 0; i < 10; i++) {
+        const phase = ((time * 0.00018) + i / 10) % 1;
+        const idx = Math.floor(phase * (N-1));
+        const p = detourSamples[idx];
+        if (!p) continue;
+        ctx.beginPath();
+        ctx.arc(p[0], p[1], 2.4, 0, Math.PI*2);
+        ctx.fillStyle = '#ff5a5a';
+        ctx.shadowColor = '#ff2d2d';
+        ctx.shadowBlur = 9;
+        ctx.fill();
+      }
+      ctx.shadowBlur = 0;
+    }
+    ctx.restore();
+  }
+
+  // ===== World geometry (loaded async, cached to offscreen canvas) =====
+  let LAND_FEATURE = null;
+  let COUNTRY_FEATURES = null;
+  const worldCanvas = document.createElement('canvas');
+  worldCanvas.width = W; worldCanvas.height = H;
+  const wctx = worldCanvas.getContext('2d');
+  const worldGeoPath = d3.geoPath(projection, wctx);
+  let worldCached = false;
+
+  fetch('https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json')
+    .then(r => r.json())
+    .then(topo => {
+      COUNTRY_FEATURES = topojson.feature(topo, topo.objects.countries);
+      LAND_FEATURE = topojson.merge(topo, topo.objects.countries.geometries);
+      renderWorldToCache();
+    })
+    .catch(err => console.warn('map load failed:', err));
+
+  function renderWorldToCache() {
+    wctx.clearRect(0, 0, W, H);
+    wctx.fillStyle = '#02101e';
+    wctx.fillRect(MAP_LEFT, MAP_TOP, MAP_RIGHT-MAP_LEFT, MAP_BOTTOM-MAP_TOP);
+
+    wctx.strokeStyle = 'rgba(20,60,100,0.25)';
+    wctx.lineWidth = 0.5;
+    for (let lat = -60; lat <= 60; lat += 20) {
+      wctx.beginPath();
+      for (let lon = -180; lon <= 180; lon += 5) {
+        const p = projection([lon, lat]);
+        if (!p) continue;
+        if (lon === -180) wctx.moveTo(p[0], p[1]); else wctx.lineTo(p[0], p[1]);
+      }
+      wctx.stroke();
+    }
+
+    if (LAND_FEATURE) {
+      wctx.fillStyle = '#0a1f33';
+      wctx.beginPath();
+      worldGeoPath(LAND_FEATURE);
+      wctx.fill();
+
+      wctx.strokeStyle = 'rgba(40,90,140,0.55)';
+      wctx.lineWidth = 0.6;
+      wctx.beginPath();
+      worldGeoPath(COUNTRY_FEATURES);
+      wctx.stroke();
+
+      wctx.strokeStyle = 'rgba(120,200,255,0.18)';
+      wctx.lineWidth = 1.2;
+      wctx.beginPath();
+      worldGeoPath(LAND_FEATURE);
+      wctx.stroke();
+    }
+    worldCached = true;
+  }
+
+  function drawWorldOutline() {
+    if (worldCached) {
+      ctx.drawImage(worldCanvas, 0, 0);
+      return;
+    }
+    // Fallback: dim sea fill until cache is ready
+    ctx.fillStyle = '#02101e';
+    ctx.fillRect(MAP_LEFT, MAP_TOP, MAP_RIGHT-MAP_LEFT, MAP_BOTTOM-MAP_TOP);
+  }
+
+
+  function styleForCable(c) {
+    // Returns { color, dash, glow }
+    switch (c.state) {
+      case 'cut':       return { color:'#0d0d0d', dash:[3,6], glow:'#ff2d2d' };
+      case 'overload':  return { color:'#ff2d2d', dash:[4,4], glow:'#ff2d2d' };
+      case 'congested': return { color:'#ffd400', dash:[5,3], glow:'#ffd400' };
+      case 'reroute':   return { color:'#ffd400', dash:null,  glow:'#ffd400' };
+      default:          return { color:'#00d4ff', dash:null,  glow:'#00d4ff' };
+    }
+  }
+  function colorForCable(c) { return styleForCable(c).color; }
+
+  function drawCable(c, time) {
+    const s = styleForCable(c);
+    ctx.save();
+
+    // Glow underlay
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = s.glow;
+    ctx.globalAlpha = 0.18;
+    ctx.beginPath();
+    c.path.forEach(([x,y],i) => i===0 ? ctx.moveTo(x,y) : ctx.lineTo(x,y));
+    ctx.stroke();
+
+    // Main line
+    ctx.lineWidth = 1.4;
+    ctx.globalAlpha = 0.9;
+    ctx.strokeStyle = s.color;
+    if (s.dash) ctx.setLineDash(s.dash);
+    ctx.beginPath();
+    c.path.forEach(([x,y],i) => i===0 ? ctx.moveTo(x,y) : ctx.lineTo(x,y));
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    ctx.restore();
+  }
+
+  function drawNodes(time) {
+    Object.values(NODES).forEach(n => {
+      const [x, y] = proj(n.lon, n.lat);
+      const pulse = 0.5 + 0.5 * Math.sin(time*0.005 + x*0.01);
+      ctx.save();
+      // outer glow
+      ctx.beginPath();
+      ctx.arc(x, y, 8 + pulse*3, 0, Math.PI*2);
+      ctx.fillStyle = 'rgba(0,212,255,0.12)';
+      ctx.fill();
+      // dot
+      ctx.beginPath();
+      ctx.arc(x, y, 2.5, 0, Math.PI*2);
+      ctx.fillStyle = n.side === 'jp' ? '#fff' : '#39ff14';
+      ctx.shadowColor = n.side === 'jp' ? '#fff' : '#39ff14';
+      ctx.shadowBlur = 8;
+      ctx.fill();
+      ctx.restore();
+    });
+  }
+
+  function drawPackets(dt) {
+    packets.forEach(p => {
+      const c = p.cable;
+      // No flow on cut or saturated cables — clear visual that traffic is stuck
+      if (c.state === 'cut' || c.state === 'overload') return;
+      const speedMul = c.state === 'congested' ? 0.18
+                     : c.state === 'reroute'   ? 0.6
+                     : 1;
+      p.t += p.speed * speedMul * dt;
+      if (p.t > 1) p.t -= 1;
+      const idx = Math.floor(p.t * (c.path.length - 1));
+      const [x, y] = c.path[idx];
+      const col = colorForCable(c);
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(x, y, 2.2, 0, Math.PI*2);
+      ctx.fillStyle = col;
+      ctx.shadowColor = col;
+      ctx.shadowBlur = 8;
+      ctx.fill();
+      ctx.restore();
+    });
+  }
+
+  // BGP withdraw pulses on cut cables
+  let pulses = []; // {cable, t}
+  function spawnPulse(cableId) {
+    const c = CABLES.find(x => x.id === cableId);
+    if (c) pulses.push({ cable: c, t: 0 });
+  }
+  function drawPulses(dt) {
+    pulses = pulses.filter(p => p.t < 1);
+    pulses.forEach(p => {
+      p.t += 0.005 * dt;
+      const c = p.cable;
+      const idx = Math.floor(c.path.length * c.cutAt);
+      const [bx, by] = c.path[idx];
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(bx, by, 8 + p.t * 80, 0, Math.PI*2);
+      ctx.strokeStyle = '#ff2d2d';
+      ctx.globalAlpha = (1 - p.t) * 0.8;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.restore();
+    });
+  }
+
+  // ===== Scenario timeline =====
+  const HUD = {
+    rtt: 42, reroute: 0, cong: 22, loss: 0.1
+  };
+  const elRtt = document.getElementById('v-rtt');
+  const elRR  = document.getElementById('v-reroute');
+  const elCG  = document.getElementById('v-cong');
+  const elLO  = document.getElementById('v-loss');
+  const elRowRtt = document.getElementById('row-rtt');
+  const elRowRR  = document.getElementById('row-reroute');
+  const elRowCG  = document.getElementById('row-cong');
+  const elRowLO  = document.getElementById('row-loss');
+  const elPhase  = document.getElementById('phase');
+  const elTitle  = document.getElementById('title');
+  const elFlash  = document.getElementById('flash');
+  const elCTA    = document.getElementById('cta');
+  const elLog    = document.getElementById('log');
+  const stageSpans = document.querySelectorAll('#stages span');
+
+  function setRow(el, cls) {
+    el.classList.remove('warn','crit');
+    if (cls) el.classList.add(cls);
+  }
+  function setHud(target, dt) {
+    HUD.rtt     += (target.rtt - HUD.rtt) * Math.min(1, dt*0.06);
+    HUD.reroute += (target.reroute - HUD.reroute) * Math.min(1, dt*0.06);
+    HUD.cong    += (target.cong - HUD.cong) * Math.min(1, dt*0.06);
+    HUD.loss    += (target.loss - HUD.loss) * Math.min(1, dt*0.06);
+    elRtt.textContent = Math.round(HUD.rtt);
+    elRR.textContent  = Math.round(HUD.reroute);
+    elCG.textContent  = Math.round(HUD.cong);
+    elLO.textContent  = HUD.loss.toFixed(1);
+    setRow(elRowRtt, HUD.rtt > 150 ? 'crit' : HUD.rtt > 80 ? 'warn' : null);
+    setRow(elRowRR,  HUD.reroute > 60 ? 'crit' : HUD.reroute > 20 ? 'warn' : null);
+    setRow(elRowCG,  HUD.cong > 100 ? 'crit' : HUD.cong > 60 ? 'warn' : null);
+    setRow(elRowLO,  HUD.loss > 5 ? 'crit' : HUD.loss > 1 ? 'warn' : null);
+  }
+
+  function setPhase(label, color) {
+    elPhase.textContent = label;
+    elPhase.style.color = color;
+  }
+  function setStage(i) {
+    stageSpans.forEach((s, idx) => {
+      s.classList.toggle('on', idx === i);
+    });
+  }
+
+  function pushLog(msg, cls='') {
+    const line = document.createElement('div');
+    if (cls) line.className = cls;
+    line.textContent = msg;
+    elLog.prepend(line);
+    while (elLog.childElementCount > 4) elLog.lastChild.remove();
+  }
+
+  // ===== Camera (zoom/pan) =====
+  const MAP_CX = (MAP_LEFT + MAP_RIGHT) / 2;
+  const MAP_CY = (MAP_TOP + MAP_BOTTOM) / 2;
+  const CAM_WORLD   = { x: MAP_CX, y: MAP_CY, scale: 1.0 };
+  // Compute Pacific zoom center from actual projected nodes
+  const _jp = proj(140.3, 35.0), _us = proj(-118.0, 36.0);
+  const CAM_PACIFIC = {
+    x: (_jp[0] + _us[0]) / 2,
+    y: (_jp[1] + _us[1]) / 2 - 8,
+    scale: 2.5
+  };
+  let cam       = { ...CAM_WORLD };
+  let camTarget = { ...CAM_WORLD };
+  let cameraMode  = 'preset';   // 'preset' | 'follow'
+  let followStart = 0;
+  let followDur   = 4000;
+
+  function setCamera(preset) {
+    cameraMode = 'preset';
+    const p = preset === 'pacific' ? CAM_PACIFIC : CAM_WORLD;
+    camTarget.x = p.x; camTarget.y = p.y; camTarget.scale = p.scale;
+  }
+  function snapCamera(preset) {
+    setCamera(preset);
+    cam.x = camTarget.x; cam.y = camTarget.y; cam.scale = camTarget.scale;
+  }
+  function startFollow(durMs) {
+    cameraMode  = 'follow';
+    followStart = loopNow;       // sync with loop's frame timestamp
+    followDur   = durMs;
+  }
+  function detourPosWorld(t) {
+    // t in [0,1] along the DETOUR polyline (lon/lat interpolation)
+    const segCount = DETOUR.length - 1;
+    const segT  = Math.max(0, Math.min(segCount - 0.0001, t * segCount));
+    const segIdx = Math.floor(segT);
+    const localT = segT - segIdx;
+    const a = DETOUR[segIdx];
+    const b = DETOUR[segIdx + 1];
+    const lon = a[0] + (b[0] - a[0]) * localT;
+    const lat = a[1] + (b[1] - a[1]) * localT;
+    return proj(lon, lat);
+  }
+  function updateCamera(now, dt) {
+    if (cameraMode === 'follow') {
+      const ft = (now - followStart) / followDur;
+      if (ft >= 1) {
+        // follow finished — fall back to world preset
+        setCamera('world');
+      } else {
+        const p = detourPosWorld(ft);
+        if (p) {
+          const dx = p[0] - camTarget.x;
+          camTarget.x = p[0];
+          camTarget.y = p[1];
+          camTarget.scale = 1.9;
+          // Antimeridian wrap → snap to avoid sliding across the entire map
+          if (Math.abs(dx) > (MAP_RIGHT - MAP_LEFT) * 0.5) {
+            cam.x = p[0]; cam.y = p[1];
+          }
+        }
+      }
+    }
+    const k = Math.min(1, dt * (cameraMode === 'follow' ? 0.012 : 0.0035));
+    cam.x     += (camTarget.x - cam.x) * k;
+    cam.y     += (camTarget.y - cam.y) * k;
+    cam.scale += (camTarget.scale - cam.scale) * k;
+  }
+  function projectToScreen(wx, wy) {
+    return [
+      MAP_CX + (wx - cam.x) * cam.scale,
+      MAP_CY + (wy - cam.y) * cam.scale
+    ];
+  }
+  function drawLabels() {
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(MAP_LEFT, MAP_TOP, MAP_RIGHT-MAP_LEFT, MAP_BOTTOM-MAP_TOP);
+    ctx.clip();
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'center';
+    // Node labels
+    LABELS.forEach(l => {
+      const [sx, sy] = projectToScreen(l.wx, l.wy);
+      const tx = sx + l.off[0], ty = sy + l.off[1];
+      if (tx < MAP_LEFT-20 || tx > MAP_RIGHT+20 || ty < MAP_TOP-10 || ty > MAP_BOTTOM+10) return;
+      ctx.font = l.big
+        ? '900 13px "Hiragino Sans","Yu Gothic",sans-serif'
+        : '700 10px "Hiragino Sans","Yu Gothic",sans-serif';
+      ctx.strokeStyle = 'rgba(0,0,0,0.75)';
+      ctx.lineWidth = 3;
+      ctx.strokeText(l.text, tx, ty);
+      ctx.fillStyle = l.big ? '#fff' : '#cfe9ff';
+      ctx.fillText(l.text, tx, ty);
+    });
+    // Cable name labels (only when zoomed enough to be readable)
+    if (cam.scale >= 1.6) {
+      ctx.font = '700 9px sans-serif';
+      ctx.fillStyle = '#88c0e0';
+      ctx.strokeStyle = 'rgba(0,0,0,0.7)';
+      ctx.lineWidth = 2;
+      CABLE_LABELS.forEach(l => {
+        const [sx, sy] = projectToScreen(l.wx, l.wy);
+        if (sx < MAP_LEFT-20 || sx > MAP_RIGHT+20 || sy < MAP_TOP-10 || sy > MAP_BOTTOM+10) return;
+        ctx.strokeText(l.text, sx, sy);
+        ctx.fillText(l.text, sx, sy);
+      });
+    }
+    ctx.restore();
+  }
+
+  // ===== Message envelope (Tokyo → US "こんにちは" delivery) =====
+  // A user-facing visualization of how a single packet travels and how
+  // congestion / loss / detour affect its delivery time.
+  const ROUTES = {
+    jupiter: { pts: [[140.3,35.0],[241.8,33.9]],          dur: 700,  label: 'JUPITER',  needs:['jupiter'] },
+    faster:  { pts: [[136.8,34.3],[237.0,45.5]],          dur: 900,  label: 'FASTER',   needs:['faster']  },
+    pc1:     { pts: [[139.9,35.0],[237.0,45.5]],          dur: 1100, label: 'PC-1',     needs:['pc1']    },
+    detour:  { pts: [
+        [140.3,35.0],[121.8,24.9],[114.2,22.3],[103.8,1.4],
+        [80.3,13.1],[56.3,25.1],[43.1,11.6],[32.6,29.9],
+        [31.2,31.2],[14.5,35.9],[5.4,43.3],[-0.1,51.5],
+        [-1.9,46.7],[-75.97,36.85],[-118.0,34.0]
+      ], dur: 3200, label: 'via EU', needs:['apg','aae1','dunant']
+    }
+  };
+  // Cable-state → traffic feel (slower & lossier as it overloads)
+  const STATE_DUR_MUL    = { ok:1, reroute:1.3, congested:1.9, overload:2.8 };
+  const STATE_LOSS_PERSEC= { ok:0, reroute:0.02, congested:0.08, overload:0.30 };
+  let allowDetourRoute = false;
+  function pickRoute() {
+    const c = id => CABLES.find(x => x.id === id);
+    // A cable is unusable for routing when fully cut OR saturated (overload)
+    const ok = id => {
+      const s = c(id).state;
+      return s !== 'cut' && s !== 'overload';
+    };
+    // For multi-cable detour we use the *worst* state along the chain
+    const worst = ids => {
+      const order = ['ok','reroute','congested','overload'];
+      let w = 'ok';
+      ids.forEach(id => {
+        const s = c(id).state;
+        if (order.indexOf(s) > order.indexOf(w)) w = s;
+      });
+      return w;
+    };
+    let pick;
+    if      (ok('jupiter')) pick = { id:'jupiter', def: ROUTES.jupiter, ctlState: c('jupiter').state };
+    else if (ok('faster'))  pick = { id:'faster',  def: ROUTES.faster,  ctlState: c('faster').state  };
+    else if (ok('pc1'))     pick = { id:'pc1',     def: ROUTES.pc1,     ctlState: c('pc1').state     };
+    else if (allowDetourRoute) pick = { id:'detour', def: ROUTES.detour, ctlState: worst(['aae1','dunant','apg']) };
+    else return null;        // no usable route → keep retrying as LOST
+    return {
+      id: pick.id,
+      pts: pick.def.pts,
+      label: pick.def.label,
+      dur:  pick.def.dur,
+      durMul:     STATE_DUR_MUL[pick.ctlState]    ?? 1,
+      // EU detour is *slow but reliable* — the path is just far, not lossy.
+      // It must always arrive so the viewer sees the half-world delivery.
+      lossPerSec: pick.id === 'detour' ? 0 : (STATE_LOSS_PERSEC[pick.ctlState] ?? 0)
+    };
+  }
+
+  const env = {
+    state: 'idle',
+    routeId: null,
+    pts: null,
+    label: '',
+    progress: 0,
+    dur: 1000,
+    txStart: 0,
+    stateChange: 0,
+    lastArrivedMs: null,
+    pos: null,
+    shake: 0,
+    trail: []   // recent screen-space positions for the comet trail
+  };
+  function envSpawn(now) {
+    const r = pickRoute();
+    if (!r) {
+      // No route available — stay in LOST state at Tokyo, viewer sees
+      // repeated re-send attempts indicating exhausted paths.
+      env.state = 'lost';
+      env.stateChange = now;
+      env.shake = 8;
+      env.label = '送信失敗';
+      env.txStart = now;
+      env.pos = proj(140.3, 35.0); // Tokyo
+      env.lastArrivedMs = null;
+      return;
+    }
+    env.state = 'flying';
+    env.routeId = r.id;
+    env.pts = r.pts;
+    env.label = r.label;
+    env.progress = 0;
+    env.dur = r.dur;
+    env.durMul = r.durMul;
+    env.lossPerSec = r.lossPerSec;
+    env.txStart = now;
+    env.stateChange = now;
+  }
+  function envCurrentPos() {
+    const segCount = env.pts.length - 1;
+    const x = Math.max(0, Math.min(segCount - 0.0001, env.progress * segCount));
+    const i = Math.floor(x);
+    const t = x - i;
+    const a = env.pts[i], b = env.pts[i + 1];
+    const lon = a[0] + (b[0] - a[0]) * t;
+    const lat = a[1] + (b[1] - a[1]) * t;
+    return proj(lon, lat);
+  }
+  let envEnabled = false;
+  function envUpdate(now, dt) {
+    if (env.state === 'idle') {
+      if (envEnabled) envSpawn(now);
+      return;
+    }
+    if (env.state === 'flying') {
+      const r = pickRoute();
+      if (!r || r.id !== env.routeId) {
+        // No route available (e.g., pacific exhausted before detour unlocks),
+        // or current route's cable has just gone down.
+        env.state = 'lost';
+        env.stateChange = now;
+        env.shake = 12;
+        return;
+      }
+      env.durMul     = r.durMul;
+      env.lossPerSec = r.lossPerSec;
+
+      // While the camera is tracing the detour, sync the envelope to
+      // the same progress so the bubble stays under the camera focus.
+      if (cameraMode === 'follow' && env.routeId === 'detour') {
+        env.progress = Math.max(0, Math.min(1, (now - followStart) / followDur));
+        env.lossPerSec = 0; // no random loss during the showcase trace
+      } else {
+        if (env.lossPerSec > 0 && Math.random() < env.lossPerSec * dt / 1000) {
+          env.state = 'lost';
+          env.stateChange = now;
+          env.shake = 12;
+          return;
+        }
+        env.progress += dt / (env.dur * env.durMul);
+      }
+
+      if (env.progress >= 1) {
+        env.progress = 1;
+        env.state = 'arrived';
+        env.stateChange = now;
+        env.lastArrivedMs = now - env.txStart;
+      }
+      env.pos = envCurrentPos();
+      return;
+    }
+    if (env.state === 'lost') {
+      env.shake *= Math.pow(0.9, dt / 16);
+      if (now - env.stateChange > 700) envSpawn(now);
+      return;
+    }
+    if (env.state === 'arrived') {
+      if (now - env.stateChange > 900) envSpawn(now);
+      return;
+    }
+  }
+  function roundRect(x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  }
+  function drawEnvelope(now) {
+    if (env.state === 'idle' || !env.pos) return;
+    const sp = projectToScreen(env.pos[0], env.pos[1]);
+    let sx = sp[0], sy = sp[1];
+    if (sx < MAP_LEFT - 60 || sx > MAP_RIGHT + 60) return;
+    if (sy < MAP_TOP - 40   || sy > MAP_BOTTOM + 40) return;
+    if (env.state === 'lost') {
+      const k = env.shake * 0.6;
+      sx += Math.sin(now * 0.06) * k;
+      sy += Math.cos(now * 0.07) * k;
+    }
+
+    // ===== Comet trail (cyan/yellow/red glow following the packet) =====
+    if (env.state === 'flying') {
+      // jump detection (antimeridian wrap) - reset trail
+      const last = env.trail[env.trail.length - 1];
+      if (last && Math.hypot(last[0] - sx, last[1] - sy) > 80) env.trail.length = 0;
+      env.trail.push([sx, sy]);
+      if (env.trail.length > 14) env.trail.shift();
+    } else if (env.state !== 'arrived') {
+      env.trail.length = 0;
+    }
+    if (env.trail.length > 1) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(MAP_LEFT, MAP_TOP, MAP_RIGHT-MAP_LEFT, MAP_BOTTOM-MAP_TOP);
+      ctx.clip();
+      for (let i = 1; i < env.trail.length; i++) {
+        const a = env.trail[i-1], b = env.trail[i];
+        const alpha = (i / env.trail.length) * 0.85;
+        ctx.beginPath();
+        ctx.moveTo(a[0], a[1]);
+        ctx.lineTo(b[0], b[1]);
+        const trailCol = env.routeId === 'detour' ? '#ff8a00'
+                       : (env.routeId === 'faster' || env.routeId === 'pc1') ? '#ffd400'
+                       : '#00d4ff';
+        ctx.strokeStyle = trailCol;
+        ctx.lineWidth = 2 + i * 0.3;
+        ctx.globalAlpha = alpha;
+        ctx.shadowColor = trailCol;
+        ctx.shadowBlur = 8;
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    ctx.save();
+    // Bubble
+    const w = 86, h = 22;
+    const bx = sx - w / 2;
+    const by = sy - h - 12;
+    const lost = env.state === 'lost';
+    const arrived = env.state === 'arrived';
+    // Arrival background tone per route — quick visual cue for delay severity
+    let arrivedFill = 'rgba(57,255,20,0.94)';   // jupiter (fast) → green
+    let arrivedStroke = '#39ff14';
+    if (arrived) {
+      if (env.routeId === 'faster' || env.routeId === 'pc1') {
+        arrivedFill = 'rgba(255,212,0,0.94)';   // alt → yellow
+        arrivedStroke = '#ffd400';
+      } else if (env.routeId === 'detour') {
+        arrivedFill = 'rgba(255,138,0,0.94)';   // EU detour → orange
+        arrivedStroke = '#ff8a00';
+      }
+    }
+    ctx.fillStyle   = lost ? 'rgba(200,40,40,0.92)'
+                     : arrived ? arrivedFill
+                     : 'rgba(255,255,255,0.94)';
+    ctx.strokeStyle = lost ? '#ff5a5a' : arrived ? arrivedStroke : '#00d4ff';
+    ctx.lineWidth = 1.5;
+    roundRect(bx, by, w, h, 5);
+    ctx.fill();
+    ctx.stroke();
+    // Pointer triangle
+    ctx.beginPath();
+    ctx.moveTo(sx - 5, by + h);
+    ctx.lineTo(sx + 5, by + h);
+    ctx.lineTo(sx,     by + h + 7);
+    ctx.closePath();
+    ctx.fill();
+    // Text
+    ctx.fillStyle = lost ? '#fff' : '#000';
+    ctx.font = '800 12px "Hiragino Sans","Yu Gothic",sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const msg = lost ? '✉ LOST  再送…' : arrived ? '✉ 到着 ✓' : '✉ こんにちは';
+    ctx.fillText(msg, sx, by + h / 2);
+    // Elapsed time badge (below bubble)
+    const elapsedMs = env.state === 'flying' ? (now - env.txStart)
+                    : env.state === 'arrived' ? env.lastArrivedMs
+                    : 0;
+    const badgeY = by - 14;
+    ctx.fillStyle = 'rgba(0,8,20,0.85)';
+    ctx.strokeStyle = lost ? '#ff5a5a' : '#8acfff';
+    ctx.lineWidth = 1;
+    roundRect(sx - 36, badgeY, 72, 14, 3);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = lost ? '#ff5a5a' : '#cfe9ff';
+    ctx.font = '700 10px "Menlo","Courier New",monospace';
+    ctx.fillText(env.label + ' ' + Math.round(elapsedMs) + 'ms', sx, badgeY + 7);
+    ctx.restore();
+  }
+
+  // Scenario events
+  let lastPhase = -1;
+  let showDetour = false;
+  let loopNow = performance.now();   // updated each frame; safe shared timestamp
+  buildDetourSamples();
+  const TOTAL = 30000;
+  const events = [
+    // ===== 0-sec hook (impact preview) =====
+    { t: 0, fn: () => {
+      CABLES.find(c=>c.id==='jupiter').state = 'cut';
+      CABLES.find(c=>c.id==='faster').state  = 'overload';
+      CABLES.find(c=>c.id==='aae1').state    = 'congested';
+      CABLES.find(c=>c.id==='dunant').state  = 'congested';
+      setCamera('world');
+      setPhase('IMPACT', '#ff2d2d');
+      pushLog('!! CABLE BREAK', 'crit');
+      spawnBurstAtCable('jupiter');
+      shake(10);
+    }},
+
+    // ===== Scene 1: world map, all cables (no message) =====
+    { t: 1500, fn: () => {
+      CABLES.forEach(c => { c.state = 'ok'; });
+      HUD.rtt=42; HUD.reroute=0; HUD.cong=22; HUD.loss=0.1;
+      detourBanner.classList.remove('on');
+      showDetour = false;
+      envEnabled = false;
+      env.state = 'idle';
+      setCamera('world');
+      setPhase('NORMAL', '#39ff14');
+      setStage(-1);
+      elTitle.classList.add('fade');
+      setSubtitle('世界の海底ケーブル網\n22本で世界とつながっている');
+    }},
+    { t: 4500, fn: () => {
+      setSubtitle('インターネットは雲ではなく\n海の底のケーブルでつながる');
+    }},
+
+    // ===== Scene 2: zoom to Japan-US, message starts =====
+    { t: 7000, fn: () => {
+      setCamera('pacific');
+      setPhase('ZOOM JP-US', '#8acfff');
+      setSubtitle('東京 → ロサンゼルスに\n「こんにちは」を送ってみる');
+      envEnabled = true;
+      envSpawn(loopNow);
+    }},
+
+    // ===== Scene 3: cable cut (particles + shake + black dotted) =====
+    { t: 10500, fn: () => {
+      const c = CABLES.find(x => x.id === 'jupiter');
+      c.state = 'cut';
+      triggerCableCut('jupiter', { shake: 16 });
+      setPhase('CUT', '#ff2d2d');
+      setSubtitle('!! 海底ケーブル切断\nメッセージ消失', 'crit');
+      pushLog('!! link down: JUPITER', 'crit');
+      pushLog('BGP route withdrawn', 'crit');
+    }},
+
+    // ===== Scene 4: resend via alternate, yellow arrival =====
+    { t: 12500, fn: () => {
+      CABLES.find(c=>c.id==='faster').state = 'reroute';
+      CABLES.find(c=>c.id==='pc1').state    = 'reroute';
+      setPhase('REROUTE', '#ffd400');
+      setSubtitle('別ルートで再送\n少し遅れて到着', 'warn');
+      pushLog('alt path: FASTER', 'warn');
+    }},
+
+    // ===== Scene 5: alt also slows → red dotted, lost =====
+    { t: 15500, fn: () => {
+      CABLES.find(c=>c.id==='faster').state = 'congested';
+      setPhase('CONGESTION', '#ff5a5a');
+      setSubtitle('代替ルートも詰まってきた\n赤い点線 = 過負荷', 'warn');
+      pushLog('FASTER load high', 'warn');
+    }},
+    { t: 17500, fn: () => {
+      CABLES.find(c=>c.id==='faster').state = 'overload';
+      setSubtitle('代替も飽和\nメッセージがロスト発生', 'crit');
+      pushLog('FASTER > 100% load', 'crit');
+    }},
+    { t: 19000, fn: () => {
+      // Not a physical break — PC-1 just saturates under the redirected load.
+      CABLES.find(c=>c.id==='pc1').state = 'overload';
+      setPhase('SATURATED', '#ff2d2d');
+      setSubtitle('代替ルートも飽和\n太平洋ルート全滅', 'crit');
+      pushLog('PC-1 > 100% load', 'crit');
+      pushLog('pacific paths exhausted', 'crit');
+    }},
+
+    // ===== Scene 6: EU route, orange arrival =====
+    { t: 20000, fn: () => {
+      CABLES.find(c=>c.id==='apg').state    = 'reroute';
+      CABLES.find(c=>c.id==='aae1').state   = 'congested';
+      CABLES.find(c=>c.id==='dunant').state = 'congested';
+      detourBanner.classList.add('on');
+      showDetour = true;
+      allowDetourRoute = true;
+      setPhase('EU DETOUR', '#ff8a00');
+      setSubtitle('地球半周ルートで到達\nさらに遅い', 'crit');
+      pushLog('westbound via Europe', 'crit');
+      pushLog('APG → AAE-1 → DUNANT', 'crit');
+      // Camera + message ride together along the detour
+      startFollow(5200);
+      envSpawn(loopNow);
+    }},
+    { t: 25500, fn: () => {
+      setCamera('world');
+      elCTA.classList.add('on');
+      elTitle.classList.add('hidden');
+      setPhase('THINK', '#00d4ff');
+      hideSubtitle();
+      pushLog('?? あなたの通信、どの海を通ってる ??');
+    }},
+  ];
+
+  function hudTarget(t) {
+    if (t < 1500)  return { rtt: 184, reroute: 71, cong: 124, loss: 8.4 };
+    if (t < 10500) return { rtt: 42,  reroute: 0,  cong: 22,  loss: 0.1 };  // scene1+2 calm
+    if (t < 12500) return { rtt: 80,  reroute: 18, cong: 38,  loss: 2.0 };  // cut
+    if (t < 15500) return { rtt: 110, reroute: 35, cong: 58,  loss: 2.8 };  // reroute (yellow)
+    if (t < 17500) return { rtt: 138, reroute: 50, cong: 88,  loss: 4.2 };  // congested
+    if (t < 19000) return { rtt: 168, reroute: 62, cong: 108, loss: 6.0 };  // overload
+    if (t < 20000) return { rtt: 200, reroute: 76, cong: 130, loss: 8.4 };  // 2nd cut
+    if (t < 25800) return { rtt: 360, reroute: 90, cong: 148, loss: 11.5 }; // EU detour
+    return { rtt: 388, reroute: 95, cong: 152, loss: 12.8 };
+  }
+
+  // ===== Main loop =====
+  let firedIdx = 0;
+  let startT = performance.now();
+  let prevT  = startT;
+
+  function loop(now) {
+    loopNow = now;
+    const elapsedRaw = now - startT;
+    const elapsed = elapsedRaw % TOTAL;
+    if (elapsedRaw > 0 && Math.floor(elapsedRaw / TOTAL) !== Math.floor((elapsedRaw - (now-prevT)) / TOTAL)) {
+      // looped
+      firedIdx = 0;
+      CABLES.forEach(c => c.state = 'ok');
+      elCTA.classList.remove('on');
+      detourBanner.classList.remove('on');
+      showDetour = false;
+      allowDetourRoute = false;
+      envEnabled = false;
+      snapCamera('world');
+      env.state = 'idle';
+      env.trail.length = 0;
+      hideSubtitle();
+      burstParticles.length = 0;
+      shocks.length = 0;
+      screenShake = 0;
+      elTitle.classList.remove('hidden','fade');
+      elFlash.style.animation = 'none';
+      // force reflow
+      void elFlash.offsetWidth;
+      elFlash.style.animation = '';
+      pulses = [];
+    }
+    while (firedIdx < events.length && events[firedIdx].t <= elapsed) {
+      events[firedIdx].fn();
+      firedIdx++;
+    }
+
+    const dt = Math.min(50, now - prevT);
+    prevT = now;
+
+    // Clear
+    ctx.clearRect(0, 0, W, H);
+
+    updateCamera(now, dt);
+    updateBurst(dt);
+
+    // Apply camera transform within map area (with shake offset)
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(MAP_LEFT, MAP_TOP, MAP_RIGHT-MAP_LEFT, MAP_BOTTOM-MAP_TOP);
+    ctx.clip();
+    if (screenShake > 0.1) {
+      ctx.translate((Math.random() - 0.5) * screenShake * 2,
+                    (Math.random() - 0.5) * screenShake * 2);
+    }
+    ctx.translate(MAP_CX, MAP_CY);
+    ctx.scale(cam.scale, cam.scale);
+    ctx.translate(-cam.x, -cam.y);
+
+    drawWorldOutline();
+
+    const order = [...CABLES].sort((a,b)=> (a.state==='ok'?0:1) - (b.state==='ok'?0:1));
+    order.forEach(c => drawCable(c, elapsed));
+
+    drawPulses(dt);
+    drawNodes(elapsed);
+    drawPackets(dt);
+    if (showDetour) drawDetour(elapsed, true);
+    drawBurst();
+    updateShocks(dt);
+    drawShocks();
+
+    ctx.restore();
+    updateMegaRtt(dt);
+    screenShake = Math.max(0, screenShake - dt * 0.04);
+
+    // Labels drawn in screen space (camera-aware position, but text not zoomed)
+    drawLabels();
+
+    envUpdate(now, dt);
+    drawEnvelope(now);
+
+    setHud(hudTarget(elapsed), dt);
+
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
